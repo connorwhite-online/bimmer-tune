@@ -1,0 +1,19 @@
+{
+  "about": "BMW 6-hex DDE fault codes relevant to EGR on the US N47T (2014-2018 328d). Texts are paraphrased from the BMW service bulletins cited in 'source'. Codes marked 'from N57T SIB' come from a bulletin for a related engine that uses the same EGR valve part (11 71 7 810 871) and are likely but not confirmed for the N47T.",
+  "codes": {
+    "24CE00": {"text": "Hot film air mass meter (HFM): measured vs calculated air mass too high", "note": "Qualifies for the 25-year EGR cooler extension, SIB B01 01 25", "source": "SIB B01 01 25; SIB 11 07 16"},
+    "27F000": {"text": "Charge air hose monitoring at idle: hose fallen off / large leak", "note": "Qualifies for SIB B01 01 25", "source": "SIB B01 01 25"},
+    "290900": {"text": "Air mass to EGR plausibility: measured air mass too high vs calculated", "note": "Qualifies for SIB B01 01 25", "source": "SIB B01 01 25"},
+    "290A00": {"text": "As 290900, plus high boost pressure control deviation", "note": "Qualifies for SIB B01 01 25", "source": "SIB B01 01 25"},
+    "290B00": {"text": "Air mass to EGR plausibility: measured air mass too low vs calculated", "note": "from N57T SIB B01 14 18", "source": "SIB B01 14 18"},
+    "255B00": {"text": "EGR valve position control: positive deviation (valve too far closed)", "note": "from N57T SIB; reported on N47T by owners", "source": "SIB B01 14 18; f30.bimmerpost p=24111097"},
+    "255C00": {"text": "EGR valve position control: negative deviation (valve too far open)", "note": "from N57T SIB; reported on N47T by owners", "source": "SIB B01 14 18; f30.bimmerpost p=24111097"},
+    "255D00": {"text": "EGR valve actuation: open circuit", "note": "from N57T SIB", "source": "SIB B01 14 18"},
+    "257E00": {"text": "EGR valve position sensor signal: open circuit or short to ground", "note": "from N57T SIB", "source": "SIB B01 14 18"},
+    "272E00": {"text": "EGR valve mechanically faulty, near closed", "note": "from N57T SIB; reported on N47T by owners", "source": "SIB B01 14 18; f30.bimmerpost p=24111097"},
+    "272F00": {"text": "EGR valve mechanically faulty, near open", "note": "from N57T SIB; reported on N47T by owners", "source": "SIB B01 14 18; f30.bimmerpost p=24111097"},
+    "273600": {"text": "EGR valve long-term position drift too high", "note": "from N57T SIB", "source": "SIB B01 14 18"},
+    "240400": {"text": "EGR control deviation: air mass too low", "note": "from N57T SIB", "source": "SIB B01 14 18"},
+    "240500": {"text": "EGR control deviation: air mass too high", "note": "from N57T SIB", "source": "SIB B01 14 18"}
+  }
+}

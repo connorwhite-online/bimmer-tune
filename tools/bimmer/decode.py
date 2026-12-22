@@ -1,0 +1,130 @@
+"""Decoders for UDS fault memory and OBD-II (SAE J1979) responses."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+CODES_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "dde_codes.json"
+
+
+def load_known_codes() -> dict:
+    try:
+        return json.loads(CODES_FILE.read_text())["codes"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+# ---------- UDS 0x19 (BMW 6-hex fault codes) ----------
+
+def parse_uds_dtcs(resp: bytes | None) -> list[dict] | None:
+    """59 02 <availability mask> then 4-byte records: 3-byte DTC + status."""
+    if not resp or resp[0] != 0x59 or len(resp) < 3:
+        return None
+    known = load_known_codes()
+    out = []
+    body = resp[3:]
+    for i in range(0, len(body) - 3, 4):
+        code = body[i:i + 3].hex().upper()
+        st = body[i + 3]
+        out.append({
+            "dtc": code,
+            "status": f"0x{st:02X}",
+            "test_failed_now": bool(st & 0x01),
+            "pending": bool(st & 0x04),
+            "confirmed": bool(st & 0x08),
+            "mil_requested": bool(st & 0x80),
+            "known_as": known.get(code, {}).get("text"),
+            "note": known.get(code, {}).get("note"),
+        })
+    return out
+
+
+# ---------- OBD-II mode 01 ----------
+
+CI_MONITORS = [  # compression ignition (diesel) byte C/D bit order
+    "NMHC catalyst", "NOx/SCR aftertreatment", None, "Boost pressure",
+    None, "Exhaust gas sensor", "PM filter (DPF)", "EGR and/or VVT",
+]
+SI_MONITORS = [  # spark ignition, for completeness
+    "Catalyst", "Heated catalyst", "Evaporative system", "Secondary air",
+    None, "Oxygen sensor", "Oxygen sensor heater", "EGR and/or VVT",
+]
+
+
+def parse_readiness(resp: bytes) -> dict:
+    """Mode 01 PID 01 -> 41 01 A B C D."""
+    if len(resp) < 6 or resp[0] != 0x41 or resp[1] != 0x01:
+        raise ValueError(f"not a mode 01 PID 01 answer: {resp.hex()}")
+    a, b, c, d = resp[2:6]
+    diesel = bool(b & 0x08)
+    names = CI_MONITORS if diesel else SI_MONITORS
+    monitors = {}
+    for bit, (avail, incomplete) in enumerate(
+            [(b & 0x01, b & 0x10), (b & 0x02, b & 0x20), (b & 0x04, b & 0x40)]):
+        name = ["Misfire", "Fuel system", "Comprehensive components"][bit]
+        if avail:
+            monitors[name] = "not ready" if incomplete else "ready"
+    for bit, name in enumerate(names):
+        if name and c & (1 << bit):
+            monitors[name] = "not ready" if d & (1 << bit) else "ready"
+    return {"mil_on": bool(a & 0x80), "dtc_count": a & 0x7F,
+            "engine": "diesel" if diesel else "spark", "monitors": monitors}
+
+
+def decode_obd_dtc(two: bytes) -> str:
+    letter = "PCBU"[two[0] >> 6]
+    return f"{letter}{(two[0] >> 4) & 0x3}{two[0] & 0xF:X}{two[1] >> 4:X}{two[1] & 0xF:X}"
+
+
+def parse_obd_dtcs(resp: bytes, mode: int) -> list[str]:
+    """Modes 03/07/0A -> (mode+0x40) [count] then 2-byte DTCs.
+    On CAN (ISO 15765-4) a count byte follows the mode byte."""
+    if not resp or resp[0] != mode + 0x40:
+        raise ValueError(f"unexpected answer to mode {mode:02X}: {resp.hex()}")
+    body = resp[1:]
+    if len(body) % 2 == 1:  # count byte present
+        body = body[1:]
+    codes = []
+    for i in range(0, len(body) - 1, 2):
+        if body[i:i + 2] != b"\x00\x00":
+            codes.append(decode_obd_dtc(body[i:i + 2]))
+    return codes
+
+
+def supported_pids(resp: bytes, base: int) -> list[int]:
+    """41 <base> + 4 bitmap bytes -> list of supported PIDs."""
+    bits = int.from_bytes(resp[2:6], "big")
+    return [base + i + 1 for i in range(32) if bits & (1 << (31 - i))]
+
+
+def parse_live(pid: int, data: bytes) -> str:
+    """A handful of mode 01 PIDs useful for EGR and boost checks."""
+    A = data[0] if data else 0
+    B = data[1] if len(data) > 1 else 0
+    if pid == 0x05:
+        return f"coolant {A - 40} C"
+    if pid == 0x0B:
+        return f"intake manifold pressure {A} kPa abs"
+    if pid == 0x0C:
+        return f"rpm {(256 * A + B) / 4:.0f}"
+    if pid == 0x0D:
+        return f"speed {A} km/h"
+    if pid == 0x0F:
+        return f"intake air temp {A - 40} C"
+    if pid == 0x10:
+        return f"MAF {(256 * A + B) / 100:.2f} g/s"
+    if pid == 0x2C:
+        return f"commanded EGR {A * 100 / 255:.1f} %"
+    if pid == 0x2D:
+        return f"EGR error {A * 100 / 128 - 100:.1f} %"
+    if pid == 0x31:
+        return f"distance since codes cleared {256 * A + B} km"
+    if pid == 0x30:
+        return f"warm-ups since codes cleared {A}"
+    if pid == 0x21:
+        return f"distance with MIL on {256 * A + B} km"
+    if pid == 0x4D:
+        return f"time with MIL on {256 * A + B} min"
+    if pid == 0x4E:
+        return f"time since codes cleared {256 * A + B} min"
+    return data.hex()
