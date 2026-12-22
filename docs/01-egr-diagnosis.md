@@ -21,7 +21,7 @@ BMW of North America, Revision 01, Aug 11, 2025 [S-B010125]:
 - **Already paid for a qualifying repair?** Reimbursement through BMW-RP.com, reference "BMW ELW EGR Coolers 25Y/ULM" (repair order, proof of payment, checklist page; 4–6 weeks).
 - Exclusions: non-genuine or used parts, unrelated faults, compression loss from age or mileage.
 
-**What this means here:** if the DDE has any of the four qualifying codes, ask a BMW dealer to check the VIN for SIB B01 01 25 before paying for a valve. If the car only has EGR-valve position codes (255xxx/272xxx, below) and the cooler is fine, the bulletin may not apply — it's written around cooler failure — but the dealer is the one who can say, since the covered repair includes the valve. Ask in writing and keep the repair order.
+**What this means here:** if the DDE has any of the four qualifying codes, ask a BMW dealer to check the VIN for SIB B01 01 25 before paying for a valve. If the car only has EGR-valve position codes (255xxx/272xxx, below) and the cooler is fine, the bulletin may not apply — it's written around cooler failure — but the dealer is the one who can say, since the covered repair includes the valve. The vehicle comment BMW shows dealers describes the issue as cooler *leakage* and covers "defects in materials and / or workmanship", so a valve that is only stuck is not a sure thing. Ask in writing and keep the repair order.
 
 ### Other coverage to rule in or out
 
@@ -97,6 +97,7 @@ Steps 2 and the adaptation reset after repair need ISTA (or a dealer). Everythin
 - **Live data** with `tools/live_egr.py` (OBD-II mode 01): warm idle, then a steady cruise with a passenger at the laptop.
   - Air mass (PID 0x10) should drop noticeably when commanded EGR (0x2C) rises. One article cites roughly 405 → 225 kg/h on the N47 [S-goparts]; treat the numbers as a rough guide.
   - A large, persistent EGR error (PID 0x2D) with commanded EGR changing = valve not following.
+  - If the DDE supports PID 0x69, the log also has `egr_a_commanded_pct` next to `egr_a_actual_pct`, the most direct view of whether the valve moves. The script logs whichever of 0x10/0x66, 0x0B/0x87 and 0x2C/0x2D/0x69 the car offers. Which ones a 328d has isn't known yet.
   - BMW's own live-data identifiers aren't public (they live in the SGBD files), so this uses generic OBD-II PIDs, which every US car must support on the CAN pins [S-obd-pids, S-klartext].
 - **Electrical** (not BMW-published, use as rough guides): 5-pin connector, about 12 V supply and 5 V reference at key on / engine off; position sensor around 0.5–1.1 V closed and 3.9–4.6 V open; motor winding about 2–8 Ω [S-goparts, S-fuelparts]. No BMW pinout for 11717810871 was found.
 - **Physical:** carbon or debris holding the valve open; soot in the intake (borescope through the throttle body opening); signs of coolant loss (low coolant warning, sweet smell). BMW tells owners with cooler-leak symptoms to park outside [S-25V700].

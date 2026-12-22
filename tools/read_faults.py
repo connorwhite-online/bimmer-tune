@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bimmer import KNOWN_ECUS, HSFZ, NoResponse, connect, describe_negative  # noqa: E402
+from bimmer import KNOWN_ECUS, HSFZ, ConnectionLost, NoResponse, connect, describe_negative  # noqa: E402
 from bimmer.decode import parse_uds_dtcs  # noqa: E402
 
 
@@ -31,11 +31,15 @@ def read_ecu(conn: HSFZ, addr: int, details: bool) -> dict:
     except NoResponse:
         out["error"] = "no answer"
         return out
-    resp = conn.request(addr, bytes.fromhex("1902FF"))
+    try:
+        resp = conn.request(addr, bytes.fromhex("1902FF"))
+    except NoResponse:
+        out["error"] = "answers, but gave no fault memory"
+        return out
     dtcs = parse_uds_dtcs(resp)
     out["dtcs"] = dtcs if dtcs is not None else describe_negative(resp) or resp.hex()
     if details and isinstance(dtcs, list):
-        for d in dtcs:
+        for d in (d for d in dtcs if d["is_fault"]):
             code = bytes.fromhex(d["dtc"])
             # 19 06: extended data (BMW keeps mileage, count, etc. here)
             # 19 04: snapshot (conditions when it set). Raw hex: decoding the
@@ -58,10 +62,12 @@ def main() -> None:
     ap.add_argument("--out", default=None, help="JSON file (default: runs/faults-<time>.json)")
     args = ap.parse_args()
 
-    ip, ident = connect(args.ip)
-    with HSFZ(ip, timeout=1.5 if args.scan else 3.0) as conn:
+    conn, ident = connect(args.ip)
+    lost = None
+    with conn:
         if args.scan:
             addrs = []
+            conn.timeout = 1.0
             for a in range(0x00, 0x80):
                 try:
                     conn.request(a, bytes.fromhex("22F190"))
@@ -69,27 +75,45 @@ def main() -> None:
                     print(f"  0x{a:02X} answers", file=sys.stderr)
                 except NoResponse:
                     pass
+                except ConnectionLost as e:
+                    lost = str(e)
+                    break
+            conn.timeout = 3.0
         else:
             addrs = args.ecu or list(KNOWN_ECUS)
         results = []
         for a in addrs:
-            results.append(read_ecu(conn, a, args.details))
+            try:
+                results.append(read_ecu(conn, a, args.details))
+            except ConnectionLost as e:  # keep what was already read
+                lost = str(e)
+                break
             time.sleep(0.05)
 
     report = {"read_at": dt.datetime.now().isoformat(timespec="seconds"),
-              "gateway_ident": ident, "modules": results}
+              "gateway_ident": ident, "incomplete": lost, "modules": results}
     out = Path(args.out) if args.out else Path("runs") / f"faults-{dt.datetime.now():%Y%m%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2))
 
     for m in results:
         dtcs = m.get("dtcs")
-        n = len(dtcs) if isinstance(dtcs, list) else 0
-        print(f"{m['addr']} {m['name']:<28} {m.get('error') or f'{n} fault(s)'}")
-        for d in dtcs if isinstance(dtcs, list) else []:
+        faults = [d for d in dtcs if d["is_fault"]] if isinstance(dtcs, list) else []
+        if m.get("error"):
+            text = m["error"]
+        elif not isinstance(dtcs, list):
+            text = f"fault memory not readable: {dtcs}"
+        else:
+            text = f"{len(faults)} fault(s)"
+            if len(dtcs) > len(faults):
+                text += f"  (+{len(dtcs) - len(faults)} codes only marked 'not tested yet')"
+        print(f"{m['addr']} {m['name']:<28} {text}")
+        for d in faults:
             flag = "ACTIVE " if d["test_failed_now"] else "stored "
             print(f"    {d['dtc']} {flag}{d['status']}  {d['known_as'] or ''}")
     print(f"\nSaved {out}", file=sys.stderr)
+    if lost:
+        sys.exit(f"INCOMPLETE: {lost}. Modules after the last one listed were not read.")
 
 
 if __name__ == "__main__":

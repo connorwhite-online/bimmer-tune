@@ -2,47 +2,26 @@
 
     python3 -m unittest discover -s tests
 """
+import csv
+import json
 import socket
-import struct
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-from bimmer.hsfz import HSFZ, RefusedRequest, assert_read_only, frame  # noqa: E402
-from bimmer.decode import (parse_obd_dtcs, parse_readiness, parse_uds_dtcs,  # noqa: E402
-                           supported_pids)
+TOOLS = Path(__file__).resolve().parent.parent / "tools"
+sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bimmer.hsfz import (HSFZ, ConnectionLost, GatewayError, NoResponse,  # noqa: E402
+                         RefusedRequest, assert_read_only, discover, frame)
+from bimmer.decode import (live_values, parse_obd_dtcs, parse_readiness,  # noqa: E402
+                           parse_uds_dtcs, supported_pids)
+from fake_car import OK_DDE, VIN, FakeCar  # noqa: E402
 import read_versions  # noqa: E402
-
-
-class FakeGateway(threading.Thread):
-    """Answers 22F190 with a VIN after an ACK and one 'response pending'."""
-
-    def __init__(self):
-        super().__init__(daemon=True)
-        self.srv = socket.socket()
-        self.srv.bind(("127.0.0.1", 0))
-        self.srv.listen(1)
-        self.port = self.srv.getsockname()[1]
-        self.seen = []
-
-    def run(self):
-        c, _ = self.srv.accept()
-        while True:
-            hdr = c.recv(6)
-            if len(hdr) < 6:
-                return
-            n, ctrl = struct.unpack(">IH", hdr)
-            p = c.recv(n)
-            src, dst, req = p[0], p[1], p[2:]
-            self.seen.append(req)
-            c.sendall(frame(0x0002, p[:6]))  # ACK echo
-            if req == bytes.fromhex("22F190"):
-                c.sendall(frame(0x0001, bytes([dst, src]) + bytes.fromhex("7F2278")))
-                c.sendall(frame(0x0001, bytes([dst, src]) + b"\x62\xF1\x90WBA8K3C50JA000000"))
-            else:
-                c.sendall(frame(0x0001, bytes([dst, src]) + bytes([0x7F, req[0], 0x11])))
+import smog_precheck  # noqa: E402
 
 
 class ReadOnlyGuard(unittest.TestCase):
@@ -57,12 +36,11 @@ class ReadOnlyGuard(unittest.TestCase):
             assert_read_only(bytes.fromhex(ok))
 
     def test_refused_before_sending(self):
-        gw = FakeGateway()
-        gw.start()
+        gw = FakeCar()
         with HSFZ("127.0.0.1", gw.port) as conn:
             with self.assertRaises(RefusedRequest):
                 conn.request(0x12, bytes.fromhex("14FFFFFF"))
-            self.assertEqual(conn.request(0x12, bytes.fromhex("22F190"))[3:], b"WBA8K3C50JA000000")
+            self.assertEqual(conn.request(0x12, bytes.fromhex("22F190"))[3:], VIN)
         self.assertNotIn(bytes.fromhex("14FFFFFF"), gw.seen)
 
 
@@ -97,6 +75,151 @@ class Decoders(unittest.TestCase):
         out = read_versions.parse_svk(data)
         self.assertEqual(out[0], "HWEL_00001234_001_002_003")
         self.assertEqual(len(out), 4)
+
+
+    def test_not_tested_yet_is_not_a_fault(self):
+        d = parse_uds_dtcs(bytes.fromhex("5902FF2909000912345650"))
+        self.assertEqual([x["is_fault"] for x in d], [True, False])
+
+    def test_live_values(self):
+        v = live_values(0x69, bytes.fromhex("0380408000 0000".replace(" ", "")))
+        self.assertAlmostEqual(v["egr_a_commanded_pct"], 50.2, places=1)
+        self.assertAlmostEqual(v["egr_a_actual_pct"], 25.1, places=1)
+        self.assertIsNone(v["egr_a_error_pct"])          # support bit not set
+        self.assertIsNone(live_values(0x05, b"")["coolant_c"])  # not -40
+
+
+class Connection(unittest.TestCase):
+    VIN_REQ = bytes.fromhex("22F190")
+
+    def ask(self, car, req=VIN_REQ, ecu=0x12, timeout=0.5):
+        with HSFZ("127.0.0.1", car.port, timeout=timeout) as conn:
+            return conn.request(ecu, req)
+
+    def test_quirks(self):
+        for quirk in ("split", "busy", "pending", "drop", "alive"):
+            with self.subTest(quirk):
+                self.assertEqual(self.ask(FakeCar(quirks=[quirk]))[3:], VIN)
+
+    def test_alive_check_is_answered(self):
+        car = FakeCar(quirks=["alive"])
+        with HSFZ("127.0.0.1", car.port) as conn:
+            conn.request(0x12, self.VIN_REQ)
+            conn.request(0x12, self.VIN_REQ)
+        self.assertGreaterEqual(car.alive_replies, 1)
+
+    def test_late_answer_is_not_taken_for_the_next_one(self):
+        with HSFZ("127.0.0.1", FakeCar(quirks=["late"]).port, timeout=0.3) as conn:
+            with self.assertRaises(NoResponse):
+                conn.request(0x12, bytes.fromhex("0105"))
+            self.assertEqual(conn.request(0x12, bytes.fromhex("010B")).hex(), "410b64")
+
+    def test_missing_module_fails_at_once(self):
+        with self.assertRaises(GatewayError):
+            self.ask(FakeCar(), ecu=0x55, timeout=30)
+
+    def test_frame_split_across_a_timeout_stays_in_step(self):
+        a, b = socket.socketpair()
+        conn = HSFZ.__new__(HSFZ)
+        conn.sock, conn._buf, conn.tester, conn.timeout = a, b"", 0xF4, 0.1
+        whole = frame(1, b"\x12\xf4\x41\x05\x5a")
+        b.sendall(whole[:8])
+        with self.assertRaises(NoResponse):
+            conn.request(0x12, b"\x01\x05")
+        b.sendall(whole[8:] + frame(1, b"\x12\xf4\x41\x0b\x64"))
+        self.assertEqual(conn.request(0x12, b"\x01\x0b"), b"\x41\x0b\x64")
+        a.close()
+        b.close()
+
+    def test_connection_lost_for_good(self):
+        with self.assertRaises(ConnectionLost):
+            self.ask(FakeCar(die_after=1))
+
+    def test_discovery(self):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        srv.bind(("127.0.0.1", 0))
+
+        def answer():
+            data, who = srv.recvfrom(100)
+            srv.sendto(frame(0x99, b"noise"), who)
+            srv.sendto(frame(0x11, b"DIAGADR10BMWMAC001122334455BMWVIN" + VIN), who)
+        threading.Thread(target=answer, daemon=True).start()
+        cars = discover(2.0, port=srv.getsockname()[1], dests=("127.0.0.1",), ifaces=[])
+        srv.close()
+        self.assertEqual([c.vin for c in cars], [VIN.decode()])
+
+
+class SmogVerdict(unittest.TestCase):
+    GOOD = {"readiness": {"mil_on": False, "monitors": {"EGR and/or VVT": "ready"}},
+            "stored_dtcs": [], "pending_dtcs": [], "permanent_dtcs": [],
+            "warmups_since_clear": 40, "km_since_clear": 1000}
+
+    def head(self, **changes):
+        return smog_precheck.judge({**self.GOOD, **changes})[0]
+
+    def test_verdicts(self):
+        self.assertIn("Looks ready", self.head())
+        self.assertIn("NOT READY", self.head(permanent_dtcs=["P0401"]))
+        self.assertIn("NOT READY", self.head(stored_dtcs=["P0401"]))
+        self.assertIn("NOT YET", self.head(warmups_since_clear=2))
+
+    def test_never_ready_on_missing_data(self):
+        for key in self.GOOD:
+            with self.subTest(key):
+                self.assertIn("CAN'T TELL", self.head(**{key: None}))
+
+
+class CommandLine(unittest.TestCase):
+    """Run the real scripts against the fake car."""
+
+    def run_tool(self, name, car, *args):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "out"
+        p = subprocess.run([sys.executable, str(TOOLS / f"{name}.py"), "--ip", car.addr,
+                            "--out", str(out), *args], capture_output=True, text=True, timeout=30)
+        self.assertNotIn("Traceback", p.stderr)
+        return p, out
+
+    def test_read_faults(self):
+        car = FakeCar()
+        p, out = self.run_tool("read_faults", car, "--scan", "--details")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        mods = {m["addr"]: m for m in json.loads(out.read_text())["modules"]}
+        self.assertEqual(set(mods), {"0x10", "0x12"})
+        self.assertIn("2 fault(s)  (+1 codes", p.stdout)
+        self.assertNotIn("123456", p.stdout)
+        for req in car.seen:
+            assert_read_only(req)
+
+    def test_read_faults_keeps_partial_results(self):
+        p, out = self.run_tool("read_faults", FakeCar(die_after=4))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("INCOMPLETE", p.stderr)
+        self.assertEqual(len(json.loads(out.read_text())["modules"]), 1)
+
+    def test_read_versions(self):
+        p, _ = self.run_tool("read_versions", FakeCar())
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("F020-17-07-505", p.stdout)
+        self.assertIn("SWFL_00003C4D_005_002_001", p.stdout)
+
+    def test_smog(self):
+        p, _ = self.run_tool("smog_precheck", FakeCar())
+        self.assertIn("Looks ready", p.stdout)
+        p, _ = self.run_tool("smog_precheck", FakeCar({**OK_DDE, "0101": None}))
+        self.assertIn("CAN'T TELL", p.stdout)
+        p, _ = self.run_tool("smog_precheck", FakeCar({}))
+        self.assertIn("no OBD-II answer", p.stderr)
+
+    def test_live_egr(self):
+        p, out = self.run_tool("live_egr", FakeCar(), "--seconds", "0.5", "--interval", "0.1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with out.open() as f:
+            row = next(csv.DictReader(f))
+        self.assertEqual(float(row["rpm"]), 800.0)
+        self.assertAlmostEqual(float(row["egr_a_actual_pct"]), 25.1, places=1)
+        self.assertIn("egr_a_error_pct", p.stdout)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bimmer import KNOWN_ECUS, HSFZ, NoResponse, connect, describe_negative  # noqa: E402
+from bimmer import KNOWN_ECUS, HSFZ, ConnectionLost, NoResponse, connect, describe_negative  # noqa: E402
 
 # ISO 14229 standard identification DIDs (many BMW modules answer some).
 STD_DIDS = {
@@ -81,6 +81,11 @@ def parse_istep(data: bytes) -> str:
 
 def read_module(conn: HSFZ, addr: int) -> dict:
     out = {"addr": f"0x{addr:02X}", "name": KNOWN_ECUS.get(addr, ""), "dids": {}}
+    try:
+        conn.request(addr, bytes.fromhex("22F190"))
+    except NoResponse as e:
+        out["error"] = f"no answer ({e})"
+        return out
     for did, label in STD_DIDS.items():
         try:
             r = conn.request(addr, bytes([0x22, did >> 8, did & 0xFF]))
@@ -118,16 +123,25 @@ def main() -> None:
     ap.add_argument("--out")
     args = ap.parse_args()
 
-    ip, ident = connect(args.ip)
-    with HSFZ(ip) as conn:
-        mods = [read_module(conn, a) for a in (args.ecu or [0x63, 0x10, 0x12])]
+    conn, ident = connect(args.ip)
+    mods, lost = [], None
+    with conn:
+        for a in args.ecu or [0x63, 0x10, 0x12]:
+            try:
+                mods.append(read_module(conn, a))
+            except ConnectionLost as e:  # keep what was already read
+                lost = str(e)
+                break
     report = {"read_at": dt.datetime.now().isoformat(timespec="seconds"),
-              "gateway_ident": ident, "modules": mods}
+              "gateway_ident": ident, "incomplete": lost, "modules": mods}
     out = Path(args.out) if args.out else Path("runs") / f"versions-{dt.datetime.now():%Y%m%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2))
     for m in mods:
         print(f"\n{m['addr']} {m['name']}")
+        if "error" in m:
+            print(f"  {m['error']}")
+            continue
         if "i_step" in m:
             print(f"  I-step: {m['i_step']}")
         for k, v in m["dids"].items():
@@ -139,6 +153,8 @@ def main() -> None:
         else:
             print(f"  SVK: {m.get('svk')}")
     print(f"\nSaved {out}", file=sys.stderr)
+    if lost:
+        sys.exit(f"INCOMPLETE: {lost}")
 
 
 if __name__ == "__main__":

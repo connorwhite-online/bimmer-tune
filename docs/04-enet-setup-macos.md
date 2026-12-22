@@ -17,8 +17,9 @@
 
 ### macOS tips
 
-- System Settings > Network: the adapter should show "Self-assigned IP". If Wi-Fi is on too, discovery still works because the broadcast goes out every interface; if it doesn't, pass `--ip` with the car's address (`arp -a` after discovery attempts shows it).
-- macOS may ask to allow incoming connections for Python the first time; allow it (UDP discovery replies need it).
+- System Settings > Network: the adapter should show "Self-assigned IP". Wi-Fi can stay on: macOS sends a broadcast out of one interface only, so the tools send one per adapter and tie the connection to the adapter the car answered on. If discovery still fails, pass `--ip` with the car's address (`arp -a` after a discovery attempt may show it).
+- macOS may ask whether your terminal app may find devices on the **local network**, or whether Python may accept incoming connections. Discovery needs both. The first is under System Settings > Privacy & Security > Local Network.
+- Close BimmerLink, BimmerCode, ISTA or E-Sys first if the tools can't connect; another tester may be holding the gateway.
 
 ## Which tool for what, and does it run on a Mac?
 

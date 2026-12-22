@@ -33,6 +33,8 @@ def parse_uds_dtcs(resp: bytes | None) -> list[dict] | None:
             "pending": bool(st & 0x04),
             "confirmed": bool(st & 0x08),
             "mil_requested": bool(st & 0x80),
+            # 0x10/0x40 only mean "not tested yet"; mask FF returns those too.
+            "is_fault": bool(st & 0xAF),
             "known_as": known.get(code, {}).get("text"),
             "note": known.get(code, {}).get("note"),
         })
@@ -91,10 +93,62 @@ def parse_obd_dtcs(resp: bytes, mode: int) -> list[str]:
     return codes
 
 
+def read_supported_pids(ask) -> list[int] | None:
+    """Walk the PID bitmaps. `ask(pid)` returns the raw answer or None."""
+    pids: list[int] = []
+    for base in range(0x00, 0xC0, 0x20):
+        if base and base not in pids:
+            break
+        resp = ask(base)
+        if not resp or resp[0] != 0x41 or len(resp) < 6:
+            if base == 0:
+                return None
+            break
+        pids += supported_pids(resp, base)
+    return pids
+
+
 def supported_pids(resp: bytes, base: int) -> list[int]:
     """41 <base> + 4 bitmap bytes -> list of supported PIDs."""
     bits = int.from_bytes(resp[2:6], "big")
     return [base + i + 1 for i in range(32) if bits & (1 << (31 - i))]
+
+
+def _pair(data: bytes, i: int) -> int:
+    return 256 * data[i] + data[i + 1]
+
+
+# pid: (data length, {column: (support bit in byte A or None, function)})
+# 0x66/0x69/0x87 are the newer PIDs that many diesels answer instead of
+# 0x10/0x2C/0x2D/0x0B. 0x69 also has the *actual* EGR position.
+LIVE_PIDS = {
+    0x0C: (2, {"rpm": (None, lambda d: _pair(d, 0) / 4)}),
+    0x0D: (1, {"speed_kmh": (None, lambda d: d[0])}),
+    0x05: (1, {"coolant_c": (None, lambda d: d[0] - 40)}),
+    0x10: (2, {"maf_g_s": (None, lambda d: _pair(d, 0) / 100)}),
+    0x66: (5, {"maf_a_g_s": (0, lambda d: _pair(d, 1) / 32)}),
+    0x0B: (1, {"map_kpa": (None, lambda d: d[0])}),
+    0x87: (5, {"map_a_kpa": (0, lambda d: _pair(d, 1) / 32)}),
+    0x2C: (1, {"egr_commanded_pct": (None, lambda d: d[0] * 100 / 255)}),
+    0x2D: (1, {"egr_error_pct": (None, lambda d: d[0] * 100 / 128 - 100)}),
+    0x69: (7, {"egr_a_commanded_pct": (0, lambda d: d[1] * 100 / 255),
+               "egr_a_actual_pct": (1, lambda d: d[2] * 100 / 255),
+               "egr_a_error_pct": (2, lambda d: d[3] * 100 / 128 - 100)}),
+}
+
+
+def live_columns(pid: int) -> list[str]:
+    return list(LIVE_PIDS[pid][1])
+
+
+def live_values(pid: int, data: bytes) -> dict[str, float | None]:
+    """Numbers for one mode 01 answer; None where the car gave no usable value."""
+    length, cols = LIVE_PIDS[pid]
+    out = {}
+    for name, (bit, fn) in cols.items():
+        ok = len(data) >= length and (bit is None or data[0] & (1 << bit))
+        out[name] = round(fn(data), 2) if ok else None
+    return out
 
 
 def parse_live(pid: int, data: bytes) -> str:

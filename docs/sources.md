@@ -63,11 +63,14 @@ Keys like `[S-B010125]` in the guides point here. "Primary" = BMW, NHTSA, CARB/B
 | S-scapy-hsfz | Scapy HSFZ implementation (frame format) | https://github.com/secdev/scapy/blob/master/scapy/contrib/automotive/bmw/hsfz.py |
 | S-nbtevo-diag | NBT Evo diagnostics over HSFZ (addresses, 19 02 FF in default session) | https://github.com/FreZZZeR/nbtevo-diag |
 | S-klartext | BMW fault code / SGBD notes | https://github.com/HadiCherkaoui/klartext |
+| S-ediabaslib | EdiabasLib ENET client: alive check, gateway error codes | https://github.com/uholeschak/ediabaslib/blob/master/EdiabasLib/EdiabasLib/EdInterfaceEnet.cs |
+| S-bimmerlink | BimmerLink feature list | https://bimmerlink.app/ |
 
 ## CarPlay and the head unit
 
 | Key | What | Link |
 | --- | --- | --- |
+| S-bimmercode-f30 | BimmerCode page for F30/F31: full screen only on NBTevo_X/Y; other head-unit options | https://bimmercode.app/cars/f30 |
 | S-bimmercode-f40 | BimmerCode vehicle page (HU_NBT_EVO; full screen only on NBTevo_X/Y) | https://bimmercode.app/cars/f40 |
 | S-bimmercode-faq | BimmerCode FAQ (BCE-009/010/011) | https://bimmercode.app/faq/ |
 | S-bimmercode-manual | BimmerCode manual (adapters, backups) | https://bimmercode.app/manual |

@@ -22,7 +22,7 @@ Start with **[docs/00-first-session.md](docs/00-first-session.md)** when the ENE
 | `tools/read_faults.py` | Fault memory of every module (UDS 0x19), with names for known EGR codes; `--scan` finds every module; `--details` adds extended/snapshot data |
 | `tools/read_versions.py` | Head unit, gateway and DDE identification, BMW SVK software list, gateway I-step |
 | `tools/smog_precheck.py` | What the smog check reads: MIL, readiness monitors, stored/pending/permanent codes, warm-ups and distance since clear, Cal ID and CVN, with a pass/fail verdict against current BAR rules |
-| `tools/live_egr.py` | Commanded EGR, EGR error, air mass, manifold pressure, rpm and coolant to CSV |
+| `tools/live_egr.py` | Commanded and actual EGR, EGR error, air mass, manifold pressure, rpm and coolant to CSV (whichever the DDE supports), with a min/avg/max summary |
 
 ```bash
 python3 tools/read_versions.py      # head unit software (CarPlay question)
@@ -48,10 +48,11 @@ docs/
   02-smog-check.md         what California checks, monitors, drive cycles
   03-carplay-fullscreen.md head unit, software letters, paths, risks, rollback
   04-enet-setup-macos.md   cable, network, which tools run on a Mac
+  05-what-else-enet.md     other things the ENET connection can do
   sources.md               every source, grouped by topic
 data/dde_codes.json        EGR-related DDE fault codes with sources
 tools/                     read-only scripts
-tests/                     offline tests against a fake gateway
+tests/                     offline tests; fake_car.py imitates a gateway, faults included
 ```
 
 Nothing here is BMW-official. Verify part numbers and procedures against BMW ETK/ISTA for this VIN before acting on them.

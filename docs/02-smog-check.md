@@ -58,7 +58,7 @@ Before starting: repair every emissions fault first. Clearing codes or reprogram
 python3 tools/smog_precheck.py
 ```
 
-It reads the same OBD items the station reads (MIL, readiness, stored/pending/permanent codes, Cal ID, CVN, warm-ups and distance since clear) and prints FAIL / WAIT / ok lines against the rules above. It can't do the visual or MIL-bulb checks, and the station's software database is BAR's, so "Cal ID present" isn't proof of a match — but a stock, dealer-maintained car matches by definition.
+It reads the same OBD items the station reads (MIL, readiness, stored/pending/permanent codes, Cal ID, CVN, warm-ups and distance since clear) and prints FAIL / WAIT / WARN / ok lines against the rules above. Anything the car doesn't answer is reported as UNKNOWN and the headline becomes "CAN'T TELL"; it never says ready on missing data. It can't do the visual or MIL-bulb checks, and the station's software database is BAR's, so "Cal ID present" isn't proof of a match — but a stock, dealer-maintained car matches by definition.
 
 ### Fallback: a plain OBD-II reader
 
