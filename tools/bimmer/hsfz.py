@@ -34,6 +34,7 @@ CTRL_ALIVE = 0x0012
 CTRL_ALIVE_REPLY = 0x0013
 MAX_FRAME = 1 << 20      # anything longer means we lost frame sync
 BUSY_RETRIES = 3         # NRC 0x21 busyRepeatRequest
+RECONNECT_WAITS = (0.0, 0.5, 1.0, 2.0, 4.0)  # seconds before each attempt
 PENDING_TOTAL = 60.0     # give up on an ECU that says "pending" forever
 IP_BOUND_IF = 25         # macOS <netinet/in.h>: tie a socket to one interface
 TESTER = 0xF4
@@ -103,7 +104,10 @@ def is_answer_to(req: bytes, data: bytes) -> bool:
     if req[0] == 0x22:
         return data[1:3] == req[1:3]
     if req[0] == 0x19:
-        return len(data) >= 2 and data[1] == req[1] & 0x7F
+        if data[1:2] != bytes([req[1] & 0x7F]):
+            return False
+        # 04 and 06 are about one fault code, and the answer repeats it
+        return req[1] & 0x7F not in (0x04, 0x06) or data[2:5] == req[2:5]
     if req[0] in (0x01, 0x02, 0x09):
         return data[1:2] == req[1:2]
     return True
@@ -240,27 +244,52 @@ class HSFZ:
         for busy in range(BUSY_RETRIES + 1):
             try:
                 data = self._exchange(ecu, req, pending_limit)
-            except ConnectionError:
-                self.close()
-                try:
-                    self._open()
-                    data = self._exchange(ecu, req, pending_limit)
-                except NoResponse:
-                    raise
-                except OSError as e:
-                    raise ConnectionLost(f"lost the connection to the car: {e}") from e
+            except OSError as e:
+                data = self._retry_on_new_connection(ecu, req, pending_limit, e)
             if data[0] == 0x7F and data[2] == 0x21 and busy < BUSY_RETRIES:
                 time.sleep(0.2)
                 continue
             return data
         raise AssertionError("unreachable")
 
+    def _retry_on_new_connection(self, ecu: int, req: bytes, pending_limit: float,
+                                 error: OSError) -> bytes:
+        for wait in RECONNECT_WAITS:
+            self.close()
+            time.sleep(wait)
+            try:
+                self._open()
+            except OSError as e:
+                error = e
+                continue
+            try:
+                return self._exchange(ecu, req, pending_limit)
+            except OSError as e:  # it drops every time we ask this
+                error = e
+                break
+        self.close()
+        raise ConnectionLost(f"lost the connection to the car: {error}") from error
+
+    def _drop_stale(self) -> None:
+        """Before a new request, throw away late answers to earlier ones."""
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            try:
+                control, _ = self._read_frame(time.monotonic() + 0.0005)
+            except socket.timeout:
+                return
+            if control == CTRL_ALIVE:
+                self.sock.sendall(frame(CTRL_ALIVE_REPLY, bytes([0x00, self.tester])))
+
     def _exchange(self, ecu: int, req: bytes, pending_limit: float) -> bytes:
+        self._drop_stale()
         self.sock.settimeout(self.timeout)
         self.sock.sendall(frame(CTRL_DIAG, bytes([self.tester, ecu]) + req))
         start = time.monotonic()
         deadline = start + self.timeout
         while True:
+            if time.monotonic() > deadline:  # also when unrelated traffic never stops
+                raise NoResponse(f"no answer from 0x{ecu:02X} to {req.hex()}")
             try:
                 control, payload = self._read_frame(deadline)
             except socket.timeout:

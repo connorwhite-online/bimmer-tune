@@ -23,19 +23,20 @@ from bimmer import KNOWN_ECUS, HSFZ, ConnectionLost, NoResponse, connect, descri
 from bimmer.decode import parse_uds_dtcs  # noqa: E402
 
 
-def read_ecu(conn: HSFZ, addr: int, details: bool) -> dict:
-    out = {"addr": f"0x{addr:02X}", "name": KNOWN_ECUS.get(addr, "")}
+def read_ecu(conn: HSFZ, addr: int, details: bool, out: dict) -> None:
+    """Fills `out` as it goes, so a lost connection keeps what was read."""
+    out.update({"addr": f"0x{addr:02X}", "name": KNOWN_ECUS.get(addr, "")})
     try:
         vin = conn.request(addr, bytes.fromhex("22F190"))
         out["vin"] = vin[3:].decode("ascii", "replace") if vin[:1] == b"\x62" else describe_negative(vin)
     except NoResponse:
         out["error"] = "no answer"
-        return out
+        return
     try:
         resp = conn.request(addr, bytes.fromhex("1902FF"))
     except NoResponse:
         out["error"] = "answers, but gave no fault memory"
-        return out
+        return
     dtcs = parse_uds_dtcs(resp)
     out["dtcs"] = dtcs if dtcs is not None else describe_negative(resp) or resp.hex()
     if details and isinstance(dtcs, list):
@@ -50,7 +51,6 @@ def read_ecu(conn: HSFZ, addr: int, details: bool) -> dict:
                     d[name + "_raw"] = r.hex()
                 except NoResponse:
                     d[name + "_raw"] = None
-    return out
 
 
 def main() -> None:
@@ -83,10 +83,13 @@ def main() -> None:
             addrs = args.ecu or list(KNOWN_ECUS)
         results = []
         for a in addrs:
+            results.append({})
             try:
-                results.append(read_ecu(conn, a, args.details))
+                read_ecu(conn, a, args.details, results[-1])
             except ConnectionLost as e:  # keep what was already read
                 lost = str(e)
+                if "dtcs" not in results[-1]:
+                    results[-1]["error"] = "connection lost before its faults were read"
                 break
             time.sleep(0.05)
 
@@ -114,6 +117,8 @@ def main() -> None:
     print(f"\nSaved {out}", file=sys.stderr)
     if lost:
         sys.exit(f"INCOMPLETE: {lost}. Modules after the last one listed were not read.")
+    if all("vin" not in m for m in results):
+        sys.exit("No module answered. Is the ignition on?")
 
 
 if __name__ == "__main__":

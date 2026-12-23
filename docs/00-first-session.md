@@ -15,6 +15,7 @@ About 30 minutes, all read-only. Nothing in this session changes the car.
    - iDrive start menu: three large tiles = ID6, a full list = ID5.
    - Navigation > Options/Settings > Position and version > **Version information**: write down the full `NBTevo_…` string (for example `NBTevo_V20153I`). **The letter after `NBTevo_` decides the CarPlay path.**
    - Is CarPlay offered at all? (Media/Communication > Apple CarPlay, or Settings > Mobile devices > Connect new device > Apple CarPlay.)
+   **Shortcut for steps 3 to 6:** start `python3 tools/run_session.py` first. It waits for the car, runs everything, and needs only the ignition on and later the engine started (outdoors).
 2. **Connect:** ENET cable into the OBD port (driver's footwell), Ethernet adapter into the Mac, ignition on without starting (Start button, foot off the brake). Wait for System Settings > Network to show the adapter with a `169.254.x.x` address (30–60 s).
 3. **Head unit and I-step:**
    ```bash

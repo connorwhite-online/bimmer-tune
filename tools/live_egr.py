@@ -64,6 +64,7 @@ def main() -> None:
             sys.exit(str(e))
         if supported is None:
             sys.exit("No OBD-II answer over ENET; see docs/02-smog-check.md, Fallback.")
+        conn.timeout = 1.0  # one silent value must not stall the whole log
         pids = [p for p in LIVE_PIDS if p in supported]
         if args.diesel:
             extra = [p for p in DIESEL_PIDS if p in supported]

@@ -19,6 +19,7 @@ from bimmer.hsfz import (HSFZ, ConnectionLost, GatewayError, NoResponse,  # noqa
                          RefusedRequest, assert_read_only, discover, frame)
 from bimmer.decode import (live_values, parse_obd_dtcs, parse_readiness,  # noqa: E402
                            parse_uds_dtcs, supported_pids)
+from bimmer import hsfz  # noqa: E402
 from fake_car import OK_DDE, VIN, FakeCar  # noqa: E402
 import read_versions  # noqa: E402
 import smog_precheck  # noqa: E402
@@ -139,12 +140,15 @@ class Connection(unittest.TestCase):
         b.sendall(whole[:8])
         with self.assertRaises(NoResponse):
             conn.request(0x12, b"\x01\x05")
-        b.sendall(whole[8:] + frame(1, b"\x12\xf4\x41\x0b\x64"))
+        b.sendall(whole[8:])
+        threading.Timer(0.03, b.sendall, [frame(1, b"\x12\xf4\x41\x0b\x64")]).start()
         self.assertEqual(conn.request(0x12, b"\x01\x0b"), b"\x41\x0b\x64")
         a.close()
         b.close()
 
     def test_connection_lost_for_good(self):
+        self.addCleanup(setattr, hsfz, "RECONNECT_WAITS", hsfz.RECONNECT_WAITS)
+        hsfz.RECONNECT_WAITS = (0.0, 0.05)
         with self.assertRaises(ConnectionLost):
             self.ask(FakeCar(die_after=1))
 
@@ -209,7 +213,21 @@ class CommandLine(unittest.TestCase):
         p, out = self.run_tool("read_faults", FakeCar(die_after=4))
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("INCOMPLETE", p.stderr)
-        self.assertEqual(len(json.loads(out.read_text())["modules"]), 1)
+        mods = json.loads(out.read_text())["modules"]
+        self.assertEqual(mods[0]["dtcs"], [])
+        self.assertIn("connection lost", mods[1]["error"])
+
+    def test_codes_survive_a_drop_while_reading_details(self):
+        p, out = self.run_tool("read_faults", FakeCar(die_after=3), "--ecu", "0x12", "--details")
+        self.assertIn("290900", p.stdout)
+        self.assertIn("INCOMPLETE", p.stderr)
+        self.assertIn("290900", out.read_text())
+
+    def test_all_modules_silent_is_a_failure(self):
+        car = FakeCar()
+        car.ecus = {}
+        p, _ = self.run_tool("read_faults", car)
+        self.assertNotEqual(p.returncode, 0)
 
     def test_read_versions(self):
         p, _ = self.run_tool("read_versions", FakeCar())

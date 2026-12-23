@@ -44,7 +44,7 @@ class FakeCar(threading.Thread):
     arrives only after the next request), drop (hang up once), die (hang up for
     good after N requests)."""
 
-    def __init__(self, dde=None, quirks=(), die_after=None):
+    def __init__(self, dde=None, quirks=(), die_after=None, port=0):
         super().__init__(daemon=True)
         self.ecus = {0x12: dict(OK_DDE if dde is None else dde),
                      0x10: {"22F190": "62F190" + VIN.hex(), "1902FF": "5902FF",
@@ -52,7 +52,8 @@ class FakeCar(threading.Thread):
         self.quirks, self.die_after = set(quirks), die_after
         self.seen, self.alive_replies, self.connections = [], 0, 0
         self.srv = socket.socket()
-        self.srv.bind(("127.0.0.1", 0))
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("127.0.0.1", port))
         self.srv.listen(4)
         self.port = self.srv.getsockname()[1]
         self.addr = f"127.0.0.1:{self.port}"
