@@ -171,7 +171,27 @@ DIESEL_PIDS = {
                 "urea_tank_pct": (2, lambda d: d[5] * 100 / 255),
                 "nox_warning_s": (3, lambda d: int.from_bytes(d[6:10], "big"))}),
 }
-ALL_PIDS = {**LIVE_PIDS, **DIESEL_PIDS}
+# Load, boost and temperatures for a drive. Layouts from SAE J1979; the drive
+# recorder also keeps the raw bytes, so a wrong layout never loses data.
+DRIVE_PIDS = {
+    0x04: (1, {"load_pct": (None, lambda d: d[0] * 100 / 255)}),
+    0x0F: (1, {"intake_air_c": (None, lambda d: d[0] - 40)}),
+    0x42: (2, {"volts": (None, lambda d: _pair(d, 0) / 1000)}),
+    0x49: (1, {"pedal_pct": (None, lambda d: d[0] * 100 / 255)}),
+    0x5E: (2, {"fuel_l_h": (None, lambda d: _pair(d, 0) / 20)}),
+    0x61: (1, {"torque_wanted_pct": (None, lambda d: d[0] - 125)}),
+    0x62: (1, {"torque_actual_pct": (None, lambda d: d[0] - 125)}),
+    0x6B: (2, {"egr_temp_c": (0, lambda d: d[1] - 40)}),
+    0x6D: (5, {"rail_wanted_kpa": (0, lambda d: _pair(d, 1) * 10),
+               "rail_actual_kpa": (1, lambda d: _pair(d, 3) * 10)}),
+    0x70: (5, {"boost_wanted_kpa": (0, lambda d: _pair(d, 1) / 32),
+               "boost_actual_kpa": (1, lambda d: _pair(d, 3) / 32)}),
+    0x71: (3, {"turbo_vane_wanted_pct": (0, lambda d: d[1] * 100 / 255),
+               "turbo_vane_actual_pct": (1, lambda d: d[2] * 100 / 255)}),
+    0x73: (3, {"exhaust_kpa": (0, lambda d: _pair(d, 1) / 100)}),
+    0x77: (2, {"charge_air_c": (0, lambda d: d[1] - 40)}),
+}
+ALL_PIDS = {**LIVE_PIDS, **DIESEL_PIDS, **DRIVE_PIDS}
 
 
 def live_columns(pid: int) -> list[str]:

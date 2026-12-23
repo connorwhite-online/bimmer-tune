@@ -20,6 +20,7 @@ Start with **[docs/00-first-session.md](docs/00-first-session.md)** when the ENE
 | Script | What it reads |
 | --- | --- |
 | `tools/run_session.py` | Waits for the car, then runs all the tools below by itself, retrying steps if the car drops out |
+| `tools/drive_log.py` | Records a whole drive hands-free: EGR, boost, load, temperatures and any change in the engine's fault codes; survives dropouts |
 | `tools/read_faults.py` | Fault memory of every module (UDS 0x19), with names for known EGR codes; `--scan` finds every module; `--details` adds extended/snapshot data |
 | `tools/read_versions.py` | Head unit, gateway and DDE identification, BMW SVK software list, gateway I-step |
 | `tools/smog_precheck.py` | What the smog check reads: MIL, readiness monitors, stored/pending/permanent codes, warm-ups and distance since clear, Cal ID and CVN, with a pass/fail verdict against current BAR rules |
