@@ -33,7 +33,7 @@ About 30 minutes, all read-only. Nothing in this session changes the car.
    If it says the DDE gave no OBD-II answer over ENET, that's a gap in this tool, not a fault: use the fallback reader in [02-smog-check.md](02-smog-check.md#fallback-a-plain-obd-ii-reader).
 6. **Optional, engine warm, idling:**
    ```bash
-   python3 tools/live_egr.py --seconds 120
+   python3 tools/live_egr.py --diesel --seconds 120
    ```
 
 **Do not clear any codes.** The stored codes are the evidence the dealer needs for the warranty extension, and clearing resets smog readiness.

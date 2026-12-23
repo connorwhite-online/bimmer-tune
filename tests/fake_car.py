@@ -29,7 +29,10 @@ def bitmap(base, pids):
 OK_DDE["0100"] = bitmap(0x00, [0x01, 0x05, 0x0B, 0x0C, 0x0D, 0x10, 0x20])
 OK_DDE["0120"] = bitmap(0x20, [0x21, 0x30, 0x31, 0x40])
 OK_DDE["0140"] = bitmap(0x40, [0x60])
-OK_DDE["0160"] = bitmap(0x60, [0x69])
+OK_DDE["0160"] = bitmap(0x60, [0x69, 0x7A, 0x80])
+OK_DDE["0180"] = bitmap(0x80, [0x8B])
+OK_DDE["017A"] = "417A" + "01" + "FF9C" + "00000000"          # -1.00 kPa
+OK_DDE["018B"] = "418B" + "11" + "01" + "80" + "00000000"      # regenerating, 50 %
 
 
 def frame(control, payload):

@@ -49,6 +49,7 @@ Keys like `[S-B010125]` in the guides point here. "Primary" = BMW, NHTSA, CARB/B
 | S-N47-wiki | BMW N47 (US got N47TU, not B47; bypass vacuum hose) | https://en.wikipedia.org/wiki/BMW_N47 |
 | S-EDC17C50 | EDC17C50 on N47T X3 28d | https://mbzexperts.com/product/2014-2017-bmw-x3-f25-n47n-remanufactured-edc17c50-dme |
 | S-obd-pids | OBD-II PIDs (mode 01 readiness bits, EGR PIDs) | https://en.wikipedia.org/wiki/OBD-II_PIDs |
+| S-obdb | OBDb SAE J1979 signal set: byte layouts for PIDs 66, 69, 78, 7A, 7C, 83, 85, 8B | https://github.com/OBDb/SAEJ1979 |
 | S-DE-DMV | Generic OBD code list | https://www.dmv.de.gov/vehicleservices/inspections/pdfs/dtc_list.pdf |
 | S-fuelparts | EGR diagnostics, generic electrical values | https://fuelpartsdb.com/knowledge/egr-system-diagnostics/ |
 | S-p049d | P049D definition | https://www.carparts.com/blog/p049d-code-egr-a-control-position-exceeded-learning-limit/ |

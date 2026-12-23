@@ -10,10 +10,15 @@ ENET reaches every module through the gateway, so the limit is the software used
 | Software inventory, before and after a dealer visit | `tools/read_versions.py`, compare the two JSON files | Built |
 | Smog readiness | `tools/smog_precheck.py` | Built |
 | EGR and air-mass logging | `tools/live_egr.py` | Built |
-| DPF pressure and temperature, exhaust temperature, NOx sensors, urea system | Standard OBD-II PIDs 7A-7C, 78, 83, 85 [S-obd-pids] | Not built. `supported_pids` in the smog report shows which ones this car has |
+| DPF pressure and temperature, exhaust temperature, NOx sensors, urea system | `tools/live_egr.py --diesel`: standard OBD-II PIDs 7A, 7C, 78, 83, 85, 8B [S-obdb] | Built. It prints which of them this car doesn't offer |
 | BMW-only values (soot mass, injector corrections, exact valve position) | Need BMW's own data files; BimmerLink shows some | Not planned here |
 
-The DPF and urea values are the best next step: a stuck EGR valve makes more soot, and either system can raise the same drivetrain warning.
+The DPF and urea values are worth logging next to the EGR ones: a stuck EGR valve makes more soot, and either system can raise the same drivetrain warning.
+
+- `dpf_regen_trigger_pct`: how close the filter is to its next regeneration (100 % = due). `dpf_regen_active` is 1 while one runs.
+- `dpf_delta_kpa`: pressure drop across the filter. Compare it at the same rpm over time; no BMW limit was found.
+- `egt1_c` to `egt4_c`, `nox1_ppm`, `nox2_ppm`: the car's own sensor numbering. Which sensor sits where isn't documented here.
+- `urea_tank_pct`, and average urea use against demand.
 
 ## 2. Service functions (change something small)
 

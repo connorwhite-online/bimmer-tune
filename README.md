@@ -22,7 +22,7 @@ Start with **[docs/00-first-session.md](docs/00-first-session.md)** when the ENE
 | `tools/read_faults.py` | Fault memory of every module (UDS 0x19), with names for known EGR codes; `--scan` finds every module; `--details` adds extended/snapshot data |
 | `tools/read_versions.py` | Head unit, gateway and DDE identification, BMW SVK software list, gateway I-step |
 | `tools/smog_precheck.py` | What the smog check reads: MIL, readiness monitors, stored/pending/permanent codes, warm-ups and distance since clear, Cal ID and CVN, with a pass/fail verdict against current BAR rules |
-| `tools/live_egr.py` | Commanded and actual EGR, EGR error, air mass, manifold pressure, rpm and coolant to CSV (whichever the DDE supports), with a min/avg/max summary |
+| `tools/live_egr.py` | Commanded and actual EGR, EGR error, air mass, manifold pressure, rpm and coolant to CSV (whichever the DDE supports), with a min/avg/max summary. `--diesel` adds soot filter, exhaust temperature, NOx and urea values |
 
 ```bash
 python3 tools/read_versions.py      # head unit software (CarPlay question)

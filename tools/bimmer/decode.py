@@ -137,17 +137,55 @@ LIVE_PIDS = {
 }
 
 
+def _signed(data: bytes, i: int) -> int:
+    v = _pair(data, i)
+    return v - 65536 if v & 0x8000 else v
+
+
+def _temp(i: int):
+    return lambda d: _pair(d, i) / 10 - 40
+
+
+def _nox(i: int, no_result_bit: int):
+    return lambda d: (None if d[0] & (1 << no_result_bit) or _pair(d, i) == 0xFFFF
+                      else _pair(d, i))
+
+
+# Soot filter (DPF), exhaust temperature, NOx and urea. Same layout as above.
+# Which sensor sits where on the N47T is not documented; the car's own
+# numbering is kept.
+DIESEL_PIDS = {
+    0x7A: (7, {"dpf_delta_kpa": (0, lambda d: _signed(d, 1) / 100),
+               "dpf_inlet_kpa": (1, lambda d: _pair(d, 3) / 100),
+               "dpf_outlet_kpa": (2, lambda d: _pair(d, 5) / 100)}),
+    0x7C: (9, {"dpf_inlet_c": (0, _temp(1)), "dpf_outlet_c": (1, _temp(3))}),
+    0x78: (9, {"egt1_c": (0, _temp(1)), "egt2_c": (1, _temp(3)),
+               "egt3_c": (2, _temp(5)), "egt4_c": (3, _temp(7))}),
+    0x8B: (7, {"dpf_regen_active": (0, lambda d: d[1] & 1),
+               "dpf_regen_trigger_pct": (4, lambda d: d[2] * 100 / 255),
+               "dpf_regen_avg_min": (5, lambda d: _pair(d, 3)),
+               "dpf_regen_avg_km": (6, lambda d: _pair(d, 5))}),
+    0x83: (5, {"nox1_ppm": (0, _nox(1, 4)), "nox2_ppm": (1, _nox(3, 5))}),
+    0x85: (10, {"urea_avg_l_h": (0, lambda d: _pair(d, 1) / 200),
+                "urea_demand_l_h": (1, lambda d: _pair(d, 3) / 200),
+                "urea_tank_pct": (2, lambda d: d[5] * 100 / 255),
+                "nox_warning_s": (3, lambda d: int.from_bytes(d[6:10], "big"))}),
+}
+ALL_PIDS = {**LIVE_PIDS, **DIESEL_PIDS}
+
+
 def live_columns(pid: int) -> list[str]:
-    return list(LIVE_PIDS[pid][1])
+    return list(ALL_PIDS[pid][1])
 
 
 def live_values(pid: int, data: bytes) -> dict[str, float | None]:
     """Numbers for one mode 01 answer; None where the car gave no usable value."""
-    length, cols = LIVE_PIDS[pid]
+    length, cols = ALL_PIDS[pid]
     out = {}
     for name, (bit, fn) in cols.items():
         ok = len(data) >= length and (bit is None or data[0] & (1 << bit))
-        out[name] = round(fn(data), 2) if ok else None
+        value = fn(data) if ok else None
+        out[name] = None if value is None else round(value, 2)
     return out
 
 

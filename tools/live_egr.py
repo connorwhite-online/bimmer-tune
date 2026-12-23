@@ -7,6 +7,7 @@ Useful for the "does air mass drop when EGR opens?" check in
 docs/01-egr-diagnosis.md. Only mode 01 requests are sent.
 
     python3 tools/live_egr.py --seconds 120 --out runs/egr-idle.csv
+    python3 tools/live_egr.py --diesel     # + soot filter, exhaust, NOx, urea
 
 Run it with the engine idling warm, then again on a steady drive with a
 passenger holding the laptop. Never operate the laptop while driving.
@@ -21,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bimmer import ConnectionLost, NoResponse, connect  # noqa: E402
-from bimmer.decode import LIVE_PIDS, live_columns, live_values, read_supported_pids  # noqa: E402
+from bimmer.decode import DIESEL_PIDS, LIVE_PIDS, live_columns, live_values, read_supported_pids  # noqa: E402
 
 
 def summarize(rows: list[dict]) -> list[str]:
@@ -40,6 +41,8 @@ def main() -> None:
     ap.add_argument("--ecu", type=lambda v: int(v, 0), default=0x12)
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--interval", type=float, default=0.5)
+    ap.add_argument("--diesel", action="store_true",
+                    help="also log soot filter, exhaust temperature, NOx and urea values")
     ap.add_argument("--out", default="runs/egr-live.csv")
     args = ap.parse_args()
 
@@ -62,6 +65,12 @@ def main() -> None:
         if supported is None:
             sys.exit("No OBD-II answer over ENET; see docs/02-smog-check.md, Fallback.")
         pids = [p for p in LIVE_PIDS if p in supported]
+        if args.diesel:
+            extra = [p for p in DIESEL_PIDS if p in supported]
+            pids += extra
+            missing = [f"{p:02X}" for p in DIESEL_PIDS if p not in extra]
+            if missing:
+                print(f"Diesel PIDs this DDE doesn't offer: {', '.join(missing)}", file=sys.stderr)
         if not {0x2C, 0x69} & set(pids):
             print("This DDE offers no EGR data over OBD-II (PIDs 2C, 69).", file=sys.stderr)
         if not pids:

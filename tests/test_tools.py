@@ -89,6 +89,19 @@ class Decoders(unittest.TestCase):
         self.assertIsNone(live_values(0x05, b"")["coolant_c"])  # not -40
 
 
+    def test_diesel_values(self):
+        v = live_values(0x78, bytes.fromhex("03" "0FA0" "1770" "00000000"))
+        self.assertEqual(v, {"egt1_c": 360.0, "egt2_c": 560.0, "egt3_c": None, "egt4_c": None})
+        v = live_values(0x83, bytes.fromhex("23" "0064" "0032"))   # sensor 2: no result
+        self.assertEqual(v, {"nox1_ppm": 100, "nox2_ppm": None})
+        v = live_values(0x85, bytes.fromhex("0F" "0064" "00C8" "80" "00000E10"))
+        self.assertEqual(v, {"urea_avg_l_h": 0.5, "urea_demand_l_h": 1.0,
+                             "urea_tank_pct": 50.2, "nox_warning_s": 3600})
+        self.assertEqual(live_values(0x8B, bytes.fromhex("71" "00" "FF" "012C" "01F4")),
+                         {"dpf_regen_active": 0, "dpf_regen_trigger_pct": 100.0,
+                          "dpf_regen_avg_min": 300, "dpf_regen_avg_km": 500})
+
+
 class Connection(unittest.TestCase):
     VIN_REQ = bytes.fromhex("22F190")
 
@@ -220,6 +233,15 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(float(row["rpm"]), 800.0)
         self.assertAlmostEqual(float(row["egr_a_actual_pct"]), 25.1, places=1)
         self.assertIn("egr_a_error_pct", p.stdout)
+        self.assertNotIn("dpf", p.stdout)
+
+    def test_live_diesel(self):
+        p, out = self.run_tool("live_egr", FakeCar(), "--diesel", "--seconds", "0.3")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with out.open() as f:
+            row = next(csv.DictReader(f))
+        self.assertEqual((row["dpf_delta_kpa"], row["dpf_regen_active"]), ("-1.0", "1"))
+        self.assertIn("doesn't offer: 7C, 78, 83, 85", p.stderr)
 
 
 if __name__ == "__main__":
